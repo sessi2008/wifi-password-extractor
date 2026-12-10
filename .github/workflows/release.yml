@@ -13,9 +13,13 @@ jobs:
   build-and-release:
     name: Build Windows executable and publish release
     runs-on: windows-latest
+
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -25,8 +29,13 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install --upgrade pip pyinstaller reportlab
 
+      - name: Compile source (syntax check)
+        run: python -m py_compile WiFiExtractor.py
+
       - name: Build standalone Windows executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name WiFiExtractor --collect-all reportlab WiFiExtractor.py
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name WiFiExtractor --collect-all reportlab WiFiExtractor.py
 
       - name: Prepare source archive
         shell: pwsh
@@ -35,24 +44,50 @@ jobs:
           $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'development' }
           git archive --format=zip --prefix="wifi-password-extractor-$version/" HEAD -o "dist/wifi-password-extractor-$version-source.zip"
 
+      - name: Verify required artifacts exist
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'development' }
+          $required = @(
+            'dist/WiFiExtractor.exe',
+            'WiFiExtractor.py',
+            "dist/wifi-password-extractor-$version-source.zip"
+          )
+          $missing = @()
+          foreach ($f in $required) {
+            if (-not (Test-Path -LiteralPath $f)) { $missing += $f }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Error "ARTEFACTS MANQUANTS: $($missing -join ', ')"
+            exit 1
+          }
+          Write-Host "All required artifacts are present."
+
       - name: Generate SHA-256 checksums
         shell: pwsh
         run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'development' }
           $files = @(
             'dist/WiFiExtractor.exe',
-            (Get-ChildItem 'dist/*-source.zip' | Select-Object -First 1 -ExpandProperty FullName)
+            'WiFiExtractor.py',
+            "dist/wifi-password-extractor-$version-source.zip"
           )
           $lines = foreach ($file in $files) {
             $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLower()
             "$hash  $(Split-Path $file -Leaf)"
           }
           $lines | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: WiFiExtractor-Windows-${{ github.ref_name }}
-          path: dist/*
+          path: |
+            dist/WiFiExtractor.exe
+            dist/*-source.zip
+            dist/SHA256SUMS.txt
+            WiFiExtractor.py
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -61,7 +96,9 @@ jobs:
         with:
           name: WiFi Password Extractor ${{ github.ref_name }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             dist/WiFiExtractor.exe
+            WiFiExtractor.py
             dist/*-source.zip
             dist/SHA256SUMS.txt
