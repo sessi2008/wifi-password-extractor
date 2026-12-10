@@ -1,0 +1,67 @@
+name: Build and publish Windows release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Windows executable and publish release
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install build dependencies
+        run: python -m pip install --upgrade pip pyinstaller reportlab
+
+      - name: Build standalone Windows executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name WiFiExtractor --collect-all reportlab WiFiExtractor.py
+
+      - name: Prepare source archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'development' }
+          git archive --format=zip --prefix="wifi-password-extractor-$version/" HEAD -o "dist/wifi-password-extractor-$version-source.zip"
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $files = @(
+            'dist/WiFiExtractor.exe',
+            (Get-ChildItem 'dist/*-source.zip' | Select-Object -First 1 -ExpandProperty FullName)
+          )
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLower()
+            "$hash  $(Split-Path $file -Leaf)"
+          }
+          $lines | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WiFiExtractor-Windows-${{ github.ref_name }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: WiFi Password Extractor ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/WiFiExtractor.exe
+            dist/*-source.zip
+            dist/SHA256SUMS.txt

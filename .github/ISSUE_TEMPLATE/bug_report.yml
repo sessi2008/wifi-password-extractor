@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a reproducible problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include real Wi-Fi passwords, generated reports, or personal information."
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the issue
+      description: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 10 / Windows 11"
+  - type: input
+    id: python
+    attributes:
+      label: Python version (if running from source)
